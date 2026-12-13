@@ -3,6 +3,9 @@
 Monthly invoice runner — reads a manifest of client YAML files and generates
 an invoice for each. A failure on one client is logged but does not abort the rest.
 
+The manifest is read from the data folder (base_dir/Config in settings.yaml),
+not from beside this script, so a list of real clients never sits in the repo.
+
 Usage (normally via launchd, but can be run manually):
     python3 run_monthly_invoices.py
 """
@@ -13,27 +16,32 @@ from pathlib import Path
 
 import yaml
 
+from generate_invoice import get_paths, load_settings
 
-SCRIPT_DIR = Path(__file__).parent
-MANIFEST_FILE  = SCRIPT_DIR / "monthly_manifest.yaml"
+
+SCRIPT_DIR      = Path(__file__).parent
 GENERATE_SCRIPT = SCRIPT_DIR / "generate_invoice.py"
+MANIFEST_NAME   = "monthly_manifest.yaml"
 
 
 def main():
-    if not MANIFEST_FILE.exists():
-        print(f"Manifest not found: {MANIFEST_FILE}")
+    paths         = get_paths(load_settings())
+    manifest_file = paths.config / MANIFEST_NAME
+
+    if not manifest_file.exists():
+        print(f"Manifest not found: {manifest_file}")
         sys.exit(1)
 
-    with open(MANIFEST_FILE, "r") as f:
-        manifest = yaml.safe_load(f)
+    with open(manifest_file, "r") as f:
+        manifest = yaml.safe_load(f) or {}
 
-    clients = manifest.get("clients", [])
+    clients = manifest.get("clients") or []
 
     if not clients:
         print("No clients listed in manifest — nothing to do.")
         sys.exit(0)
 
-    print(f"Running monthly invoices for {len(clients)} client(s)...")
+    print(f"Running monthly invoices for {len(clients)} client(s) from {manifest_file}...")
 
     failures = []
 
@@ -45,8 +53,7 @@ def main():
         print(f"\n── {client_yaml} (qty: {qty_list}) ──")
         result = subprocess.run(
             [sys.executable, str(GENERATE_SCRIPT), "-c", client_yaml,
-             "-qt"] + [str(q) for q in qty_list],
-            capture_output=False
+             "-qt"] + [str(q) for q in qty_list]
         )
         if result.returncode != 0:
             print(f"FAILED: {client_yaml} exited with code {result.returncode}")

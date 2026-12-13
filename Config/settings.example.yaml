@@ -1,0 +1,14 @@
+# Copy this file to settings.yaml (gitignored) and set base_dir.
+#
+# base_dir is the root of your invoicing data: Config/ (logs, logos, manifest),
+# Clients/, Generated/ and Archive/. Point it at a folder outside this repo to
+# keep real clients and invoices out of git entirely. Pointing it at the repo
+# itself runs the bundled sample.
+# Use ~ for home directory; the script expands it automatically.
+
+base_dir: ~/path/to/your/Invoices
+
+# Subdirectory names within base_dir (defaults shown; change if needed)
+config_subdir:    Config
+clients_subdir:   Clients
+generated_subdir: Generated

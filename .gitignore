@@ -1,3 +1,32 @@
+# ── Invoice data: never commit real clients or invoices ─────────────────────
+# Recommended setup keeps data outside the repo (settings.yaml base_dir).
+# These rules are a backstop in case base_dir ever points at the repo.
+
+# Local settings (holds your real path); settings.example.yaml is committed
+Config/settings.yaml
+
+# Generated and archived invoices
+Generated/*
+!Generated/.gitkeep
+Archive/*
+!Archive/.gitkeep
+
+# Client configs, except the sample
+Clients/*.yaml
+!Clients/sample_client.yaml
+
+# Invoice logs, except the sample
+Config/*_invoice_log.txt
+!Config/sample_invoice_log.txt
+
+# Logos, except the sample
+Config/*.png
+Config/*.jpg
+!Config/logoipsum-426.png
+
+# launchd log symlinks
+Config/*.log
+
 # Created by https://www.toptal.com/developers/gitignore/api/python
 # Edit at https://www.toptal.com/developers/gitignore?templates=python
 ### Python ###

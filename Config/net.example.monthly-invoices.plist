@@ -10,8 +10,9 @@
     <key>ProgramArguments</key>
     <array>
         <string>/usr/bin/python3</string>
-        <!-- Full path to run_monthly_invoices.py in your Config/ folder -->
-        <string>/path/to/your/Invoices/Config/run_monthly_invoices.py</string>
+        <!-- Full path to run_monthly_invoices.py in the repo clone's Config/ folder.
+             Data (clients, logs, manifest) is found via settings.yaml base_dir. -->
+        <string>/path/to/python-invoice-generator/Config/run_monthly_invoices.py</string>
     </array>
 
     <!-- Run at 09:00 on the 1st of each month -->

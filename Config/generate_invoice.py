@@ -6,6 +6,7 @@ Usage:
     python3 generate_invoice.py -c client.yaml
     python3 generate_invoice.py -c client.yaml -qt 2
     python3 generate_invoice.py -c client.yaml -qt 2 3 1
+    python3 generate_invoice.py -c client.yaml -d 01/10/2026
 
 Each client has their own YAML config and invoice log.
 A global settings.yaml defines base paths.
@@ -100,6 +101,7 @@ def load_settings() -> dict:
     settings_path = SCRIPT_DIR / "settings.yaml"
     if not settings_path.exists():
         print(f"settings.yaml not found in {SCRIPT_DIR}")
+        print("Copy settings.example.yaml to settings.yaml and set base_dir to your invoicing folder.")
         sys.exit(1)
     with open(settings_path, "r") as f:
         return yaml.safe_load(f)
@@ -145,6 +147,16 @@ def validate_config(cfg: dict, config_path: Path) -> None:
         if "unit_price" not in item:
             errors.append(f"line_items[{i}] missing 'unit_price'")
 
+    # VAT keys are read from the top level; under entity: they would be silently ignored
+    misplaced = [k for k in ("vat_registered", "vat_number", "vat_rate") if k in cfg.get("entity", {})]
+    if misplaced:
+        if cfg["entity"].get("vat_registered"):
+            errors.append(f"entity.{', entity.'.join(misplaced)} must be at the top level, "
+                          "not under entity: (VAT would be left off the invoice)")
+        else:
+            print(f"Warning: {', '.join(misplaced)} found under entity: in {config_path.name}; "
+                  "move to the top level, where the script reads it.")
+
     if errors:
         print(f"Config error(s) in {config_path.name}:")
         for e in errors:
@@ -183,12 +195,21 @@ def next_invoice_number(current: str) -> str:
     return f"{prefix}{str(num + 1).zfill(width)}"
 
 
-def today_str() -> str:
-    return datetime.today().strftime("%d/%m/%Y")
+DATE_FMT = "%d/%m/%Y"
 
 
-def due_date_str(payment_days: int) -> str:
-    return (datetime.today() + timedelta(days=payment_days)).strftime("%d/%m/%Y")
+def parse_invoice_date(value: str) -> datetime:
+    try:
+        return datetime.strptime(value, DATE_FMT)
+    except ValueError:
+        print(f"Invalid date '{value}': expected dd/mm/yyyy")
+        sys.exit(1)
+
+
+def due_date_str(invoice_date: str, payment_days: int) -> str:
+    # Due date runs from the invoice date, not today, so backdated invoices stay consistent
+    base = datetime.strptime(invoice_date, DATE_FMT)
+    return (base + timedelta(days=payment_days)).strftime(DATE_FMT)
 
 
 # ── Quantity resolution ───────────────────────────────────────────────────────
@@ -303,7 +324,7 @@ def build_address_block(cfg: dict, layout: Layout) -> list:
 def build_meta(cfg: dict, invoice_number: str,
                invoice_date: str, layout: Layout) -> list:
     payment_days = cfg.get("payment_days", 0)
-    due_date     = due_date_str(payment_days)
+    due_date     = due_date_str(invoice_date, payment_days)
     LABEL_W      = 32 * mm
     VALUE_W      = layout.right_w - LABEL_W
 
@@ -482,6 +503,8 @@ def main():
                         help="Client YAML config filename (in Clients/), e.g. sample_client.yaml")
     parser.add_argument("-qt", "--quantity", type=int, nargs="+", default=None,
                         help="Quantity per scaleable line item (space-separated). Fewer values than items defaults remainder to 1.")
+    parser.add_argument("-d",  "--date", default=None,
+                        help="Invoice date as dd/mm/yyyy (default: today). Due date is calculated from it.")
     args = parser.parse_args()
 
     settings = load_settings()
@@ -516,14 +539,15 @@ def main():
 
     current     = last_invoice_number(cfg, paths)
     new_invoice = next_invoice_number(current)
-    new_date    = today_str()
+    invoice_dt  = parse_invoice_date(args.date) if args.date else datetime.today()
+    new_date    = invoice_dt.strftime(DATE_FMT)
     pdf_out     = paths.generated / f"{new_invoice}.pdf"
 
     print(f"Generating {new_invoice} dated {new_date} (qty: {qty_list})...")
 
     build_pdf(pdf_out, cfg, paths, new_invoice, new_date, qty_list)
 
-    append_to_log(cfg, paths, new_invoice, datetime.today().strftime("%Y-%m-%d"))
+    append_to_log(cfg, paths, new_invoice, invoice_dt.strftime("%Y-%m-%d"))
 
     print(f"PDF saved: {pdf_out}")
     send_notification(new_invoice, pdf_out)

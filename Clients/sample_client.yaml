@@ -4,7 +4,7 @@
 # ── Entity (trading name / brand sending the invoice) ─────────────────────────
 entity:
   name: Your Trading Name
-  logo_file: your_logo.png         # place logo file in Config/
+  logo_file: logoipsum-426.png     # place logo file in Config/
 
 # ── Invoice sequence ──────────────────────────────────────────────────────────
 log_file: sample_invoice_log.txt   # one log per client; seed with INV0000 before first run — generates INV0001

@@ -21,6 +21,8 @@ Supports multiple clients, multiple trading entities (each with their own logo a
 - Per-line-item quantity control, with scaleable and fixed items
 - Append-only invoice log per client — full history, human-readable
 - Due date calculated automatically from configurable payment terms
+- Backdated invoices with `-d`, with the due date counted from the invoice date
+- Code and data kept apart: real clients and invoices live outside the repo
 - `auto_send` flag in client config — hook ready for future email automation
 
 ---
@@ -37,23 +39,31 @@ pip3 install reportlab pyyaml --break-system-packages
 
 ## Folder structure
 
+The code and your invoicing data live in two separate folders. `settings.yaml` tells the scripts where the data is, so real clients, logs and invoices never sit inside the git repo.
+
 ```
-Invoices/
-├── Config/                                       — scripts, settings, logs, logos
-│   ├── generate_invoice.py                       — invoice generator
-│   ├── run_monthly_invoices.py                   — monthly batch runner
-│   ├── settings.yaml                             — local path config (not committed)
-│   ├── monthly_manifest.yaml                     — list of active monthly clients
-│   ├── your_logo.png                             — logo file(s) referenced by client configs
-│   ├── client_invoice_log.txt                    — one log file per client
-│   ├── pas-invoice.log → ~/Library/Logs/...      — optional symlink to launchd output log
-│   └── pas-invoice-error.log → ~/Library/Logs/… — optional symlink to launchd error log
-├── Clients/                                      — one YAML file per client
-│   ├── sample_client.yaml                        — template for new clients
-│   └── your_client.yaml
-├── Generated/                                    — PDF output
-└── Archive/                                      — manually move sent invoices here
+python-invoice-generator/                         (this repo: code and samples only)
+├── Config/
+│   ├── generate_invoice.py                       invoice generator
+│   ├── run_monthly_invoices.py                   monthly batch runner
+│   ├── settings.example.yaml                     copy to settings.yaml (gitignored)
+│   ├── net.example.monthly-invoices.plist        sample launchd job
+│   └── monthly_manifest.yaml, sample log, logo   sample data
+├── Clients/sample_client.yaml                    template for new clients
+├── Generated/
+└── Archive/
+
+Invoices/                                         (your data folder: base_dir in settings.yaml)
+├── Config/
+│   ├── monthly_manifest.yaml                     list of active monthly clients
+│   ├── your_logo.png                             logo file(s) referenced by client configs
+│   └── client_invoice_log.txt                    one log file per client
+├── Clients/your_client.yaml                      one YAML file per client
+├── Generated/                                    PDF output
+└── Archive/                                      move sent invoices here by hand
 ```
+
+To try the bundled sample, set `base_dir` to the repo folder itself. The `.gitignore` keeps generated PDFs, real client configs, logs and logos out of git even then, but a separate data folder is the safer arrangement.
 
 ---
 
@@ -68,7 +78,7 @@ pip3 install reportlab pyyaml --break-system-packages
 
 ### 2. Create settings.yaml
 
-Copy and edit — this file is gitignored and holds your local path:
+Copy `Config/settings.example.yaml` to `Config/settings.yaml` (gitignored) and set `base_dir` to your data folder:
 
 ```yaml
 base_dir: ~/path/to/your/Invoices
@@ -77,13 +87,15 @@ clients_subdir:   Clients
 generated_subdir: Generated
 ```
 
+Create the data folder with `Config/`, `Clients/`, `Generated/` and `Archive/` inside it, and copy `Config/monthly_manifest.yaml` into its `Config/`.
+
 ### 3. Create your client config
 
-Copy `sample_client.yaml` from `Clients/` to `Clients/your_client.yaml` and fill in your details. See [Client config](#client-config) below.
+Copy `Clients/sample_client.yaml` into the data folder's `Clients/` as `your_client.yaml` and fill in your details. See [Client config](#client-config) below.
 
 ### 4. Create the invoice log
 
-Create an empty log file for each client with a seed entry — the script reads this to determine the next invoice number:
+In the data folder's `Config/`, create a log file for each client with a seed entry. The script reads this to determine the next invoice number:
 
 ```
 # Client name invoice log
@@ -95,16 +107,18 @@ The seed entry is the last invoice you raised manually, or `INV0000` if this is 
 
 ### 5. Add your logo
 
-Place your logo file(s) in `Config/` and reference them by filename in the client YAML under `entity.logo_file`.
+Place your logo file(s) in the data folder's `Config/` and reference them by filename in the client YAML under `entity.logo_file`.
 
 ---
 
 ## Running manually
 
 ```bash
-cd /path/to/Invoices/Config
+cd /path/to/python-invoice-generator/Config
 python3 generate_invoice.py -c your_client.yaml
 ```
+
+`-c` takes the file name only; the script looks it up in the data folder's `Clients/`.
 
 With quantity override (e.g. two scaleable items at 2 and 3 units respectively):
 
@@ -112,13 +126,21 @@ With quantity override (e.g. two scaleable items at 2 and 3 units respectively):
 python3 generate_invoice.py -c your_client.yaml -qt 2 3
 ```
 
+Backdated (for a missed run, or an invoice raised after the event):
+
+```bash
+python3 generate_invoice.py -c your_client.yaml -d 01/10/2026
+```
+
+The date must be `dd/mm/yyyy`. The due date is counted from this date, and the log records it rather than the day you ran the script. An invalid date stops the run before anything is written.
+
 ---
 
 ## Monthly automation (macOS)
 
 A sample plist is provided in `Config/net.example.monthly-invoices.plist`. Before using it:
 
-1. Edit the path to `run_monthly_invoices.py` — this must be the full absolute path to the script in your `Config/` folder
+1. Edit the path to `run_monthly_invoices.py`. This must be the full absolute path to the script in the repo clone's `Config/` folder
 2. Edit the `StandardOutPath` and `StandardErrorPath` log paths, replacing `yourusername` with your macOS username
 3. Rename it — replace `example` with something meaningful, e.g. `net.yourname.monthly-invoices.plist`
 
@@ -129,7 +151,7 @@ cp Config/net.yourname.monthly-invoices.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/net.yourname.monthly-invoices.plist
 ```
 
-The job runs `run_monthly_invoices.py` at 09:00 on the 1st of each month, processing all clients listed in `monthly_manifest.yaml`.
+The job runs `run_monthly_invoices.py` at 09:00 on the 1st of each month, processing all clients listed in `monthly_manifest.yaml` in the data folder's `Config/`.
 
 **If the Mac is off on the 1st**, run the batch manually:
 
@@ -151,11 +173,11 @@ launchctl load ~/Library/LaunchAgents/net.example.monthly-invoices.plist
 launchctl unload ~/Library/LaunchAgents/net.example.monthly-invoices.plist
 ```
 
-Logs are written to `~/Library/Logs/` by launchd. Optionally symlink them into `Config/` for convenience:
+Logs are written to `~/Library/Logs/` by launchd. Optionally symlink them into the data folder's `Config/` for convenience:
 
 ```bash
-ln -s ~/Library/Logs/pas-invoice.log Config/pas-invoice.log
-ln -s ~/Library/Logs/pas-invoice-error.log Config/pas-invoice-error.log
+ln -s ~/Library/Logs/monthly-invoices.log /path/to/Invoices/Config/monthly-invoices.log
+ln -s ~/Library/Logs/monthly-invoices-error.log /path/to/Invoices/Config/monthly-invoices-error.log
 ```
 
 ---
@@ -168,7 +190,7 @@ All client, entity, and payment details live in a single YAML file. Copy `sample
 # Trading entity — logo and name shown on the invoice header
 entity:
   name: Your Trading Name
-  logo_file: your_logo.png        # filename only; file must be in Config/
+  logo_file: your_logo.png        # filename only; file must be in the data folder's Config/
 
 # Invoice sequence
 log_file: client_invoice_log.txt  # create with seed entry before first run
@@ -210,6 +232,8 @@ line_items:
   #   scaleable: false            # always qty 1 regardless of -qt
 ```
 
+VAT settings (`vat_registered`, `vat_number`, `vat_rate`) go at the top level, not under `entity:`. The script warns if it finds them under `entity:`, and stops if `vat_registered: true` is there, since the invoice would otherwise go out without VAT.
+
 ---
 
 ## Quantity control
@@ -230,7 +254,7 @@ Quantity applies **positionally to scaleable items only**. Non-scaleable items a
 
 ## Monthly manifest
 
-`Config/monthly_manifest.yaml` lists which clients run automatically each month:
+`monthly_manifest.yaml`, in the data folder's `Config/`, lists which clients run automatically each month:
 
 ```yaml
 clients:
@@ -250,7 +274,9 @@ clients:
 
 ## Adding a new client
 
-1. Copy `Clients/sample_client.yaml` to `Clients/newclient.yaml` and fill in all fields
+All paths are in the data folder, not the repo.
+
+1. Copy `sample_client.yaml` to `Clients/newclient.yaml` and fill in all fields
 2. Place the entity logo in `Config/`
 3. Create the invoice log in `Config/` with a seed entry
 4. Add the client to `Config/monthly_manifest.yaml` if they're a recurring monthly client
